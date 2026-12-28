@@ -617,6 +617,190 @@ function mkPerson(o){o=o||{};
   const ap=[-1,1].map(s=>{const p=new THREE.Object3D();p.position.set(s*.27,1.34,0);const m=new THREE.Mesh(ARMG,M(sh));p.add(m);g.add(p);return p});
   return {g,lp,ap,body}}
 function animPerson(p,ph,amp){p.lp[0].rotation.x=Math.sin(ph)*amp;p.lp[1].rotation.x=-Math.sin(ph)*amp;p.ap[0].rotation.x=-Math.sin(ph)*amp*.8;p.ap[1].rotation.x=Math.sin(ph)*amp*.8}
+// ================= AĞAÇLAR (Orta/Yüksek) =================
+// Gövdesi, dalları, yaprakları olan ağaçlar: kızılçam, fıstık çamı, selvi, çınar, ıhlamur (+ çalı).
+// Hepsi "tek seferde" çizilir (instancing): yakındakiler ayrıntılı (en yakındakiler gölge yapar), uzaktakiler
+// ağacın önceden çekilmiş resmi (kameraya dönük pano). Yapraklar rüzgârda hafifçe sallanır.
+// Düşük'te bu sistem kapalıdır, eski koni ağaçlar kalır.
+const AGAC=(function(){
+ const A={on:false,pend:[],add(){},bind(){},bindStatic(){},update(){},n:0};
+ if(typeof GFX==='undefined'||!GFX||!GFX.lin)return A;
+ A.on=true;
+ const TAU=Math.PI*2;let sd=918273;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
+ // ---------- yaprak atlası (2x2 hücre: koyu yaprak, açık yaprak, çam iğnesi, selvi) ----------
+ const leafTex=(()=>{const S=512,H=256,cv=document.createElement('canvas');cv.width=cv.height=S;const c=cv.getContext('2d');
+  const blob=(cx,cy,R,an)=>R*(0.78+0.22*Math.sin(an*3+cx*.01)*Math.cos(an*5+cy*.01));
+  const leaves=(ox,oy,light)=>{const cx=ox+H/2,cy=oy+H/2,R=H*.45;
+   for(let i=0;i<420;i++){const an=rnd()*TAU,rr=Math.sqrt(rnd())*blob(cx,cy,R,an),x=cx+Math.cos(an)*rr,y=cy+Math.sin(an)*rr,L=11+rnd()*10,Wd=L*(.42+rnd()*.16),rot=rnd()*Math.PI;
+    const hu=88+rnd()*30,sa=45+rnd()*22,li=(light?36:28)+rnd()*15-(rr/R)*5;
+    c.save();c.translate(x,y);c.rotate(rot);c.fillStyle=`hsl(${hu},${sa}%,${li}%)`;c.beginPath();c.ellipse(0,0,L/2,Wd/2,0,0,TAU);c.fill();
+    c.fillStyle=`hsla(${hu},${sa}%,${li+9}%,.55)`;c.beginPath();c.ellipse(-L*.1,-Wd*.12,L*.3,Wd*.22,0,0,TAU);c.fill();c.restore()}};
+  const pine=(ox,oy)=>{const cx=ox+H/2,cy=oy+H/2,R=H*.44;
+   for(let t=0;t<95;t++){const an=rnd()*TAU,rr=Math.sqrt(rnd())*blob(cx,cy,R*.86,an),x=cx+Math.cos(an)*rr,y=cy+Math.sin(an)*rr,nN=16+(rnd()*12|0);
+    for(let k=0;k<nN;k++){const a=rnd()*TAU,len=9+rnd()*17;c.strokeStyle=`hsl(${95+rnd()*28},${42+rnd()*22}%,${22+rnd()*16}%)`;c.lineWidth=1.5+rnd()*1.3;
+     c.beginPath();c.moveTo(x,y);c.lineTo(x+Math.cos(a)*len,y+Math.sin(a)*len);c.stroke()}}};
+  const cyp=(ox,oy)=>{const cx=ox+H/2,cy=oy+H/2,R=H*.46;
+   for(let i=0;i<900;i++){const an=rnd()*TAU,rr=Math.sqrt(rnd())*blob(cx,cy,R,an),x=cx+Math.cos(an)*rr,y=cy+Math.sin(an)*rr,L=5+rnd()*6;
+    c.fillStyle=`hsl(${100+rnd()*25},${36+rnd()*20}%,${20+rnd()*14}%)`;c.beginPath();c.ellipse(x,y,L/2,L*.32,rnd()*Math.PI,0,TAU);c.fill()}};
+  leaves(0,0,false);leaves(H,0,true);pine(0,H);cyp(H,H);
+  // saydam piksellere komşu yaprak rengini yay (uzakta kenarlar kararmasın)
+  const d=c.getImageData(0,0,S,S),a=d.data,o=new Uint8ClampedArray(a);
+  for(let pass=0;pass<4;pass++){for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=(y*S+x)*4;if(a[i+3]>0||o[i+3]===1)continue;let r=0,g=0,b=0,n=0;
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=S||Y>=S)continue;const j=(Y*S+X)*4;if(a[j+3]>0||o[j+3]===1){r+=o[j];g+=o[j+1];b+=o[j+2];n++}}
+    if(n){o[i]=r/n;o[i+1]=g/n;o[i+2]=b/n;o[i+3]=1}}
+   for(let i=0;i<o.length;i+=4)if(a[i+3]>0){o[i]=a[i];o[i+1]=a[i+1];o[i+2]=a[i+2]}}
+  for(let i=0;i<o.length;i+=4){if(a[i+3]===0)o[i+3]=0;else o[i+3]=a[i+3]}
+  const t=new THREE.DataTexture(o,S,S,THREE.RGBAFormat);t.encoding=THREE.sRGBEncoding;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;
+  t.anisotropy=4;t.needsUpdate=true;return t})();
+ const CELL=c=>[(c&1)*.5,(c>>1)*.5];
+ // ---------- kabuk dokusu ----------
+ const barkTex=(()=>{const W=128,Hh=256,cv=document.createElement('canvas');cv.width=W;cv.height=Hh;const c=cv.getContext('2d');c.fillStyle='#7d7062';c.fillRect(0,0,W,Hh);
+  for(let i=0;i<900;i++){const v=40+rnd()*60;c.fillStyle=`rgba(${v+20},${v+10},${v},${.25+rnd()*.35})`;c.fillRect(rnd()*W,rnd()*Hh,2+rnd()*6,2+rnd()*10)}
+  for(let i=0;i<70;i++){const x=rnd()*W;c.strokeStyle=`rgba(30,24,18,${.35+rnd()*.4})`;c.lineWidth=1+rnd()*2.5;c.beginPath();c.moveTo(x,0);let xx=x;for(let y=0;y<=Hh;y+=16){xx+=(rnd()-.5)*5;c.lineTo(xx,y)}c.stroke()}
+  const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t})();
+ const barkN=GFX.nm?GFX.nm(barkTex,3):null;
+ // ---------- geometri yardımcıları ----------
+ const newG=()=>({p:[],n:[],u:[],c:[],i:[]});
+ function tube(G,pts,r0,r1,seg){const n=pts.length,base=G.p.length/3;let len=0;
+  for(let i=0;i<n;i++){if(i)len+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1],pts[i][2]-pts[i-1][2]);
+   const a=pts[Math.max(0,i-1)],b=pts[Math.min(n-1,i+1)];let tx=b[0]-a[0],ty=b[1]-a[1],tz=b[2]-a[2];const tl=Math.hypot(tx,ty,tz)||1;tx/=tl;ty/=tl;tz/=tl;
+   let ux=0,uy=1,uz=0;if(Math.abs(ty)>.9){ux=1;uy=0}
+   let ax=ty*uz-tz*uy,ay=tz*ux-tx*uz,az=tx*uy-ty*ux;const al=Math.hypot(ax,ay,az)||1;ax/=al;ay/=al;az/=al;const bx=ty*az-tz*ay,by=tz*ax-tx*az,bz=tx*ay-ty*ax;
+   const r=r0+(r1-r0)*(i/(n-1));
+   for(let k=0;k<=seg;k++){const an=k/seg*TAU,cs=Math.cos(an),sn=Math.sin(an),nx=ax*cs+bx*sn,ny=ay*cs+by*sn,nz=az*cs+bz*sn;
+    G.p.push(pts[i][0]+nx*r,pts[i][1]+ny*r,pts[i][2]+nz*r);G.n.push(nx,ny,nz);G.u.push(k/seg*2,len/1.6);G.c.push(1,1,1)}}
+  for(let i=0;i<n-1;i++)for(let k=0;k<seg;k++){const a=base+i*(seg+1)+k,b=a+1,c=a+seg+1,d=c+1;G.i.push(a,b,c,b,d,c)}}
+ // yaprak kartı: kare, yönü rastgele; normalleri tepenin merkezinden dışa doğru (hacimli görünsün)
+ function card(F,x,y,z,sz,cell,ctr,rad,yaw,tilt,flat){const [u0,v0]=CELL(cell),base=F.p.length/3,h=sz/2;
+  const cy=Math.cos(yaw),sy=Math.sin(yaw);let rx=cy,ry=0,rz=sy,ux=0,uy=1,uz=0;
+  if(flat){ux=-sy;uy=0;uz=cy}else{const ct=Math.cos(tilt),st=Math.sin(tilt);ux=-sy*st;uy=ct;uz=cy*st}
+  const rot=rnd()*TAU,cr=Math.cos(rot),sr=Math.sin(rot);
+  for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1]]){const aa=a*cr-b*sr,bb=a*sr+b*cr;const px=x+(rx*aa+ux*bb)*h,py=y+(ry*aa+uy*bb)*h,pz=z+(rz*aa+uz*bb)*h;
+   F.p.push(px,py,pz);let sx=(px-ctr[0])/rad[0],sy=(py-ctr[1])/rad[1],sz=(pz-ctr[2])/rad[2];const nl=Math.hypot(sx,sy,sz)||1;sx/=nl;sy/=nl;sz/=nl;
+   const fx=ry*uz-rz*uy,fy=rz*ux-rx*uz,fz=rx*uy-ry*ux,sg=(sx*fx+sy*fy+sz*fz)<0?-1:1;
+   const nx=sx*.8+fx*sg*.2,ny=sy*.8+fy*sg*.2+.12,nz=sz*.8+fz*sg*.2,l2=Math.hypot(nx,ny,nz)||1;F.n.push(nx/l2,ny/l2,nz/l2);F.u.push(u0+(a+1)*.25,v0+(b+1)*.25);
+   const rr=Math.min(1,Math.hypot((px-ctr[0])/rad[0],(pz-ctr[2])/rad[2])),hh=Math.max(0,Math.min(1,(py-(ctr[1]-rad[1]))/(2*rad[1]))),sh=.62+.38*rr*(.65+.35*hh);F.c.push(sh,sh,sh)}
+  F.i.push(base,base+1,base+2,base,base+2,base+3)}
+ // tepe: elipsoit üzerine (ve biraz içine) kümeler
+ function crown(F,ctr,rad,n,szA,szB,cells,opt){opt=opt||{};for(let i=0;i<n;i++){
+   const u=rnd(),v=rnd(),th=u*TAU,ph=Math.acos(1-2*Math.max(opt.minV||0,v)*(opt.top?1:1)),k=opt.inner?(.55+.45*Math.sqrt(rnd())):(.7+.3*rnd());
+   let sx=Math.sin(ph)*Math.cos(th),sy=Math.cos(ph),sz=Math.sin(ph)*Math.sin(th);if(opt.flatBot&&sy<-.3)sy=-.3+(sy+.3)*.3;
+   const x=ctr[0]+sx*rad[0]*k,y=ctr[1]+sy*rad[1]*k,z=ctr[2]+sz*rad[2]*k,sz2=szA+(szB-szA)*rnd(),cell=cells[(rnd()*cells.length)|0],yaw=rnd()*TAU;
+   card(F,x,y,z,sz2,cell,ctr,rad,yaw,(rnd()-.5)*.8,false);card(F,x,y,z,sz2*.95,cell,ctr,rad,yaw+Math.PI/2,(rnd()-.5)*.8,false);
+   if(sy>.35)card(F,x,y+.1,z,sz2*.9,cell,ctr,rad,yaw,0,true)}}
+ const branch=(G,x0,y0,z0,x1,y1,z1,r0,r1,seg)=>{const m=[(x0+x1)/2+(rnd()-.5)*.4,(y0+y1)/2+(rnd()-.2)*.5,(z0+z1)/2+(rnd()-.5)*.4];tube(G,[[x0,y0,z0],m,[x1,y1,z1]],r0,r1,seg)};
+ // ---------- ağaç türleri ----------
+ const TYPES=[];
+ function mk(name,H,build){const T=newG(),F=newG();build(T,F);TYPES.push({name,H,T,F})}
+ mk('kizilcam',12,(T,F)=>{const lean=(rnd()-.5)*.5;tube(T,[[0,0,0],[lean*.3,3,0],[lean*.7,6,.1],[lean,9.5,0],[lean*1.1,11.6,0]],.3,.06,7);
+  for(let L=0;L<7;L++){const y=4.6+L*1.05,r=(L<5?2.0+L*.28:3.2-(L-4)*.75)*(.9+rnd()*.2),n=3+(rnd()*2|0);
+   for(let k=0;k<n;k++){const a=rnd()*TAU,ex=Math.cos(a)*r,ez=Math.sin(a)*r;if(L<5)branch(T,lean*(y/9.5),y-.4,0,ex*.85,y+.2,ez*.85,.1,.04,4);
+    const ctr=[lean,8,0],rad=[3.4,4.2,3.4];card(F,ex,y+.3,ez,2.6+rnd()*.8,2,ctr,rad,a,(rnd()-.5)*.6,false);card(F,ex,y+.3,ez,2.4+rnd()*.8,2,ctr,rad,a+1.6,(rnd()-.5)*.6,false);card(F,ex,y+.6,ez,2.4,2,ctr,rad,a,0,true)}}
+  crown(F,[lean,10.6,0],[1.3,1.2,1.3],5,2,2.6,[2],{});});
+ mk('fistikcam',13,(T,F)=>{const lean=(rnd()-.5)*.8;tube(T,[[0,0,0],[lean*.4,4,0],[lean*.8,7.5,.2],[lean,9,0]],.34,.16,7);
+  for(let k=0;k<4;k++){const a=k/4*TAU+rnd()*.6,ex=lean+Math.cos(a)*3,ez=Math.sin(a)*3;branch(T,lean,8.6,0,ex,10.6,ez,.15,.06,5)}
+  crown(F,[lean,11.1,0],[5.2,1.6,5.2],34,2.8,3.6,[2],{flatBot:true});});
+ mk('selvi',12,(T,F)=>{tube(T,[[0,0,0],[0,2,0],[0,10,0]],.2,.06,6);
+  for(let i=0;i<22;i++){const t=i/21,y=1.2+t*10.6,r=1.15*Math.pow(Math.sin(Math.PI*Math.min(.98,.12+t*.9)),.8),a=rnd()*TAU,ctr=[0,6.5,0],rad=[1.3,5.8,1.3];
+   card(F,Math.cos(a)*r*.35,y,Math.sin(a)*r*.35,1.6+r*1.2,3,ctr,rad,a,(rnd()-.5)*.3,false);card(F,Math.cos(a)*r*.35,y,Math.sin(a)*r*.35,1.5+r*1.1,3,ctr,rad,a+1.57,(rnd()-.5)*.3,false)}});
+ mk('cinar',13,(T,F)=>{tube(T,[[0,0,0],[.1,2,0],[0,4.2,.1]],.48,.3,8);
+  for(let k=0;k<5;k++){const a=k/5*TAU+rnd()*.5,ex=Math.cos(a)*3.4,ez=Math.sin(a)*3.4;branch(T,0,4,0,ex,8.6+rnd()*1.5,ez,.2,.07,5)}
+  crown(F,[0,8.9,0],[5.4,3.9,5.4],38,2.8,3.8,[0,1,1],{inner:true});});
+ mk('ihlamur',10,(T,F)=>{tube(T,[[0,0,0],[0,1.8,0],[.05,3.4,0]],.32,.2,7);
+  for(let k=0;k<4;k++){const a=k/4*TAU+rnd()*.6,ex=Math.cos(a)*2.2,ez=Math.sin(a)*2.2;branch(T,0,3.2,0,ex,6.6+rnd(),ez,.14,.05,5)}
+  crown(F,[0,6.6,0],[3.6,3.3,3.6],28,2.3,3.1,[0,1],{inner:true});});
+ mk('cali',1.6,(T,F)=>{crown(F,[0,.75,0],[1.15,.75,1.15],9,1.0,1.4,[0],{flatBot:true});});TYPES[TYPES.length-1].noF=true;
+ // ---------- malzemeler ----------
+ const uT={value:0};A.uT=uT;
+ const barkMat=new THREE.MeshStandardMaterial({map:barkTex,normalMap:barkN,roughness:.95,metalness:0});
+ const leafMat=new THREE.MeshStandardMaterial({map:leafTex,alphaTest:.45,side:THREE.DoubleSide,vertexColors:true,roughness:.92,metalness:0});
+ leafMat.onBeforeCompile=sh=>{sh.uniforms.uT=uT;
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uT;').replace('#include <begin_vertex>',`#include <begin_vertex>
+#ifdef USE_INSTANCING
+ {float ph=instanceMatrix[3].x*.13+instanceMatrix[3].z*.17;float hh=max(0.0,position.y-1.5);float w=hh*hh*0.0016;
+  transformed.x+=(sin(uT*1.3+ph)+0.4*sin(uT*2.9+ph*1.7))*w;transformed.z+=(cos(uT*1.1+ph*1.3)+0.4*sin(uT*3.3+ph))*w;}
+#endif`);
+  sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\n normal=normalize(vNormal);')};
+ for(const m of [barkMat,leafMat]){m.envMapIntensity=GFX.envI;(GFX.mats||[]).push(m)}
+ const depthMat=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:leafTex,alphaTest:.45,side:THREE.DoubleSide});
+ const geo=G=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(G.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(G.n,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(G.u,2));g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));g.setIndex(G.i);g.computeBoundingSphere();return g};
+ for(const T of TYPES){T.gT=T.T.p.length?geo(T.T):null;T.gF=geo(T.F);
+  // panoda kullanılacak boyut
+  let mx=0,top=0;for(const G of [T.T,T.F])for(let i=0;i<G.p.length;i+=3){mx=Math.max(mx,Math.abs(G.p[i]),Math.abs(G.p[i+2]));top=Math.max(top,G.p[i+1])}
+  T.bw=mx*2*1.04;T.bh=top*1.02}
+ // ---------- örnekli çizim kümeleri ----------
+ const Q=GFX.q==='y'?{r1:70,r2:150,rf:1250,n1:420,n2:900,nf:6000}:{r1:55,r2:95,rf:950,n1:320,n2:600,nf:4000};A.Q=Q;
+ const inst=(g,m,n,shadow)=>{const im=new THREE.InstancedMesh(g,m,n);im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;
+  im.setColorAt(0,new THREE.Color(1,1,1));im.count=0;im.visible=false;// (renk dizisi count'a göre ayrılır: önce renk, sonra count=0)
+ if(im.instanceColor)im.instanceColor.setUsage(THREE.DynamicDrawUsage);im.castShadow=!!shadow;im.receiveShadow=true;if(shadow&&m===leafMat)im.customDepthMaterial=depthMat;scene.add(im);return im};
+ for(const T of TYPES){T.m1=[T.gT&&inst(T.gT,barkMat,Q.n1,true),inst(T.gF,leafMat,Q.n1,true)];T.m2=[T.gT&&inst(T.gT,barkMat,Q.n2,false),inst(T.gF,leafMat,Q.n2,false)]}
+ // ---------- uzak ağaç panoları (ağacın kendisinden çekilmiş resim) ----------
+ const CW=256,CH=512,ATW=2048;let impRT=null,impMat=null,impEnv=-1;
+ function makeImpostors(){try{
+  if(!impRT){impRT=new THREE.WebGLRenderTarget(ATW,CH,{minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBAFormat});impRT.texture.generateMipmaps=true;impRT.texture.encoding=THREE.sRGBEncoding}
+  const es=new THREE.Scene();es.environment=scene.environment;
+  const dl=new THREE.DirectionalLight(sun.color,sun.intensity);dl.position.set(-25,40,30);es.add(dl);es.add(new THREE.HemisphereLight(HEMI.color,HEMI.groundColor,HEMI.intensity));
+  const oc=new THREE.OrthographicCamera(-1,1,1,0,.1,200);oc.position.set(0,0,60);oc.lookAt(0,0,0);
+  const pc=new THREE.Color();ren.getClearColor(pc);const pa=ren.getClearAlpha(),pAC=ren.autoClear,pRT=ren.getRenderTarget();
+  ren.setRenderTarget(impRT);ren.setClearColor(0x000000,0);ren.clear(true,true,false);ren.autoClear=false;
+  TYPES.forEach((T,i)=>{const g=new THREE.Group();if(T.gT)g.add(new THREE.Mesh(T.gT,barkMat));g.add(new THREE.Mesh(T.gF,leafMat));es.add(g);
+   const w=T.bw,h=Math.max(T.bh,w*CH/CW);oc.left=-w/2;oc.right=w/2;oc.top=h;oc.bottom=0;oc.updateProjectionMatrix();T.iw=w;T.ih=h;
+   impRT.viewport.set(i*CW,0,CW,CH);impRT.scissor.set(i*CW,0,CW,CH);impRT.scissorTest=true;ren.setRenderTarget(impRT);ren.render(es,oc);es.remove(g)});
+  impRT.scissorTest=false;ren.autoClear=pAC;ren.setClearColor(pc,pa);ren.setRenderTarget(pRT);
+  if(!impMat){impMat=new THREE.MeshBasicMaterial({map:impRT.texture,alphaTest:.5});impMat.color.r=impMat.color.g=impMat.color.b=A.dimV;
+   impMat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>',`vec3 transformed=vec3(position);
+#ifdef USE_INSTANCING
+ {vec3 ip=instanceMatrix[3].xyz;vec3 vt=viewMatrix[3].xyz;vec3 cw=-vec3(dot(viewMatrix[0].xyz,vt),dot(viewMatrix[1].xyz,vt),dot(viewMatrix[2].xyz,vt));vec2 d=normalize(cw.xz-ip.xz+vec2(1e-4,0.0));transformed=vec3(d.y,0.0,-d.x)*position.x+vec3(0.0,position.y,0.0);}
+#endif`)};
+   TYPES.forEach((T,i)=>{const g=new THREE.BufferGeometry(),u0=i*CW/ATW,u1=(i+1)*CW/ATW,w=T.iw/2,h=T.ih;
+    g.setAttribute('position',new THREE.Float32BufferAttribute([-w,0,0,w,0,0,w,h,0,-w,h,0],3));g.setAttribute('normal',new THREE.Float32BufferAttribute([0,0,1,0,0,1,0,0,1,0,0,1],3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute([u0,0,u1,0,u1,1,u0,1],2));g.setIndex([0,1,2,0,2,3]);T.mf=inst(g,impMat,Q.nf,false);T.mf.receiveShadow=false})}
+  impEnv=(typeof GFXI!=='undefined'&&GFXI)?GFXI.env:0}catch(e){A.err=(A.err||'')+'imp:'+e.message;impEnv=99}}
+ // ---------- kayıt: ağaçlar bölgelere (128 m) ayrılır; sahibi (parça/karo) sahneden çıkınca silinir ----------
+ const CS=128,GRID=new Map(),key=(x,z)=>Math.floor(x/CS)+','+Math.floor(z/CS),STATIC={g:null,st:1};
+ A.add=(x,y,z,h,type,rot,tint)=>{
+  // eski dünyada (NOMIR kapalıyken) Bake.add ile aynı dönüşüm: Gebze aynası, Beykoz–Şile kaydırması, yükseklik düzeltmesi
+  if(!NOMIR){const mir=z>ZM,sh=!mir&&inBand(x,z),dy=NOCORR?0:CORR(x,z,mir,sh);if(mir)x=260-x;else if(sh)x+=BX;y+=dy}
+  A.pend.push({x,y,z,h,t:type,r:rot||0,c:tint||1,o:null});A.n++};
+ const put=(t,o)=>{t.o=o;const k=key(t.x,t.z);let a=GRID.get(k);if(!a)GRID.set(k,a=[]);a.push(t)};
+ A.bind=g=>{if(!A.pend.length)return;const o={g};for(const t of A.pend)put(t,o);A.pend=[]};
+ A.bindStatic=()=>{for(const t of A.pend)put(t,STATIC);A.pend=[]};
+ const alive=o=>o.st||(o.g&&(o.g.parent?(o.seen=1,o.g.visible!==false):!o.seen));
+ const dead=o=>!o.st&&o.g&&!o.g.parent&&o.seen;
+ // ---------- her karede: kameraya göre hangi ağaç nasıl çizilecek ----------
+ const _m=new THREE.Matrix4(),_q=new THREE.Quaternion(),_p=new THREE.Vector3(),_s=new THREE.Vector3(),_c=new THREE.Color(),_w=new THREE.Color(),_Y=new THREE.Vector3(0,1,0);_w.r=_w.g=_w.b=1;
+ let lx=1e9,lz=1e9,lt=0,OFFS=null;
+ A.update=(c,now)=>{uT.value=now/1000;
+  const ev=(typeof GFXI!=='undefined'&&GFXI)?GFXI.env:0;if(impEnv!==99&&(!impMat||(ev===2&&impEnv!==2)))makeImpostors();
+  const cx=c.position.x,cz=c.position.z;if(Math.hypot(cx-lx,cz-lz)<9&&now-lt<2000)return;lx=cx;lz=cz;lt=now;
+  const n1=TYPES.map(()=>0),n2=TYPES.map(()=>0),nf=TYPES.map(()=>0),R1=Q.r1*Q.r1,R2=Q.r2*Q.r2,RF=Q.rf*Q.rf,cr=Math.ceil(Q.rf/CS);
+  const ix=Math.floor(cx/CS),iz=Math.floor(cz/CS);
+  // hücreler yakından uzağa: sınır dolarsa en uzaktakiler düşer (ormanda delik olmaz)
+  if(!OFFS||OFFS.cr!==cr){const a=[];for(let j=-cr;j<=cr;j++)for(let i=-cr;i<=cr;i++)if((Math.max(0,Math.abs(i)-1)**2+Math.max(0,Math.abs(j)-1)**2)*CS*CS<=Q.rf*Q.rf)a.push([i,j,i*i+j*j]);a.sort((p,q)=>p[2]-q[2]);OFFS={cr,a}}
+  for(const [i,j] of OFFS.a){const k=(ix+i)+','+(iz+j),a=GRID.get(k);if(!a)continue;
+   if(a.some(t=>dead(t.o))){const b=a.filter(t=>!dead(t.o));if(b.length)GRID.set(k,b);else{GRID.delete(k);continue}}
+   const arr=GRID.get(k);
+   for(const t of arr){if(!alive(t.o))continue;const dx=t.x-cx,dz=t.z-cz,d2=dx*dx+dz*dz;if(d2>RF)continue;const T=TYPES[t.t],s=t.h/T.H;
+    _c.r=t.c*.95;_c.g=t.c;_c.b=t.c*.93;
+    if(d2<R2){const near=d2<R1,ms=near?T.m1:T.m2,cnt=near?n1:n2,cap=near?Q.n1:Q.n2;if(cnt[t.t]>=cap)continue;
+     _q.setFromAxisAngle(_Y,t.r);_p.set(t.x,t.y-.12,t.z);_s.set(s,s,s);_m.compose(_p,_q,_s);const ii=cnt[t.t]++;
+     for(const m of ms)if(m){m.setMatrixAt(ii,_m);m.setColorAt(ii,m.material===leafMat?_c:_w)}}
+    else if(T.mf&&!T.noF){if(nf[t.t]>=Q.nf)continue;// uzak resimler: dönüşsüz, doğrudan diziye yazılır (hızlı)
+     const ii=nf[t.t]++,M=T.mf.instanceMatrix.array,o=ii*16;M[o]=s;M[o+1]=0;M[o+2]=0;M[o+3]=0;M[o+4]=0;M[o+5]=s;M[o+6]=0;M[o+7]=0;M[o+8]=0;M[o+9]=0;M[o+10]=s;M[o+11]=0;M[o+12]=t.x;M[o+13]=t.y-.12;M[o+14]=t.z;M[o+15]=1;
+     const C=T.mf.instanceColor.array,oc=ii*3;C[oc]=_c.r;C[oc+1]=_c.g;C[oc+2]=_c.b}}}
+  TYPES.forEach((T,i)=>{for(const [ms,cnt] of [[T.m1,n1],[T.m2,n2],[[T.mf],nf]])for(const m of ms){if(!m)continue;m.count=cnt[i];m.visible=cnt[i]>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true}});
+  A.stat={n1,n2,nf}};
+ A.TYPES=TYPES;A.G=GRID;A.ST=STATIC;A.RT=()=>impRT;
+ // gece sahnesinde uzak ağaç resimleri (ışıksız malzeme) karartılır
+ A.dimV=1;A.dim=v=>{A.dimV=v;if(impMat){impMat.color.r=impMat.color.g=impMat.color.b=v}};
+ // eski kısa dünya bölgelere ayrılıp uzun haritaya taşınınca (w2) kalıcı ağaçlar da aynı şekilde taşınır; bölge dışındakiler silinir
+ // sabit geometri bir dikdörtgende silinirken (NC.erase) oradaki kalıcı ağaçlar da silinir
+ A.erase=(x0,z0,x1,z1,yMin)=>{let n=0;const y0=yMin==null?-1e9:yMin;for(const [k,a] of GRID){const b=a.filter(t=>!(t.o===STATIC&&t.x>x0&&t.x<x1&&t.z>z0&&t.z<z1&&t.y>y0));if(b.length!==a.length){n+=a.length-b.length;A.n-=a.length-b.length;if(b.length)GRID.set(k,b);else GRID.delete(k)}}return n};
+ A.remap=fn=>{A.remapPend=A.pend.length;const all=[];for(const a of GRID.values())for(const t of a)all.push(t);GRID.clear();let d=0;
+  for(const t of all){if(t.o===STATIC){const r=fn(t.x,t.z);if(!r){d++;A.n--;continue}t.x=r[0];t.z=r[1]}put(t,t.o)}A.dropped=d};
+ A.near=(x,z,r)=>{const o=[];for(const a of GRID.values())for(const t of a){const d=Math.hypot(t.x-x,t.z-z);if(d<r&&alive(t.o))o.push([t.t,t.x,t.y,t.z,t.h,d])}return o.sort((a,b)=>a[5]-b[5]).slice(0,40)};
+ return A})();
 // ================= DÜNYA =================
 const PYR=new THREE.ConeGeometry(1,1,4).rotateY(Math.PI/4),CYL=new THREE.CylinderGeometry(1,1,1,14),CONE=new THREE.ConeGeometry(1,1,12),DOME=new THREE.SphereGeometry(1,18,10,0,TAU,0,Math.PI/2);
 const pyr=(bk,x,y,z,w,d,h,c,ry)=>bk.add(PYR,x,y+h/2,z,c,{sx:w/1.4142,sz:d/1.4142,sy:h,ry:ry||0});
@@ -776,7 +960,9 @@ scatter(-165,-335,165,-240,22,.7,8,16);scatter(-20,430,290,740,26,.7,12,40,.5);s
 // --- ağaçlar ---
 const TRK=new THREE.CylinderGeometry(.25,.3,1,5);
 const ICO=new THREE.IcosahedronGeometry(1,1),LEAF=[0x3d7a35,0x4b8a3c,0x2f6b33,0x5a9a45,0x467f3a];
-function tree(x,z,s){const y=H(x,z);if(rnd()<.35){BM.add(TRK,x,y+s*.8,z,0x5b3f2a,{sy:s*1.6});cone(BM,x,y+s*1.1,z,s*1.05,s*2.6,0x2a5e33);cone(BM,x,y+s*2.3,z,s*.8,s*2.1,0x316b3a);cone(BM,x,y+s*3.3,z,s*.5,s*1.4,0x37753f);return}
+function tree(x,z,s){const y=H(x,z);
+  if(AGAC.on){const hs=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1;if(rnd()<.35){AGAC.add(x,y,z,s*4.0,hs<.6?0:hs<.85?1:2,hs*44,.9+hs*.2);return}let r0=0;for(let i=0;i<25;i++)r0=rnd();AGAC.add(x,y,z,s*4.8,hs<.5?3:4,r0*6.283,.9+hs*.2);return}
+  if(rnd()<.35){BM.add(TRK,x,y+s*.8,z,0x5b3f2a,{sy:s*1.6});cone(BM,x,y+s*1.1,z,s*1.05,s*2.6,0x2a5e33);cone(BM,x,y+s*2.3,z,s*.8,s*2.1,0x316b3a);cone(BM,x,y+s*3.3,z,s*.5,s*1.4,0x37753f);return}
   BM.add(TRK,x,y+s*1.1,z,0x5b3f2a,{sy:s*2.2,sx:1.2,sz:1.2});const c=LEAF[(rnd()*LEAF.length)|0];
   for(let k=0;k<4;k++){const a=k*1.7+rnd(),r=k?s*.75:0;BM.add(ICO,x+Math.cos(a)*r,y+s*(2.6+(k?.1:.6)+rnd()*.4),z+Math.sin(a)*r,k%2?c:LEAF[(k+2)%5],{sx:s*(1.15+rnd()*.3),sy:s*(1+rnd()*.25),sz:s*(1.15+rnd()*.3),ry:rnd()*3})}}
 for(let i=0;i<220;i++){const x=-345+rnd()*250,z=-150+rnd()*300;if(nob(x,z,4)||inOther(x,z,null,5))continue;tree(x,z,1.2+rnd()*.9)}
@@ -1011,9 +1197,9 @@ NOCORR=true;FUELS.forEach(station);NOCORR=false;GSBM=GSB.build(VC);scene.add(GSB
 {const cx=30,cz=5950,rx=70,rz=72,N=56;for(let i=0;i<N;i++){const a=i/N*TAU,b=(i+1)/N*TAU,Pq=(t,k)=>[cx+Math.cos(t)*rx*k,.11,cz+Math.sin(t)*rz*k];SK.quad(Pq(a,1),Pq(a,1.12),Pq(b,1.12),Pq(b,1),0xffffff,.125);
    const p1=Pq(a,1),p2=Pq(b,1);BM.add(bgeo(.5,.35,Math.hypot(p2[0]-p1[0],p2[2]-p1[2])+.1),(p1[0]+p2[0])/2,.18,(p1[2]+p2[2])/2,0xe9eef0,{ry:Math.atan2(p2[0]-p1[0],p2[2]-p1[2])})}
  const w=new THREE.Mesh(new THREE.CircleGeometry(1,56),new THREE.MeshPhongMaterial({color:0x40c8d8,shininess:100,specular:0xbbeeff}));w.rotation.x=-Math.PI/2;w.scale.set(rx,rz,1);w.position.set(cx,.07,cz);scene.add(w);
- cyl(BM,cx+10,0,cz+8,13,.45,0x6aa84f);for(let i=0;i<6;i++){const a=i/6*TAU;BM.add(TRK,cx+10+Math.cos(a)*8,.9,cz+8+Math.sin(a)*8,0x5b3a22,{sy:1.6});cone(BM,cx+10+Math.cos(a)*8,1.5,cz+8+Math.sin(a)*8,.8,8,0x1f5a32)}
+ cyl(BM,cx+10,0,cz+8,13,.45,0x6aa84f);for(let i=0;i<6;i++){const a=i/6*TAU;if(AGAC.on){AGAC.add(cx+10+Math.cos(a)*8,.1,cz+8+Math.sin(a)*8,9.5,2,a*7,.95+(i%3)*.05);continue}BM.add(TRK,cx+10+Math.cos(a)*8,.9,cz+8+Math.sin(a)*8,0x5b3a22,{sy:1.6});cone(BM,cx+10+Math.cos(a)*8,1.5,cz+8+Math.sin(a)*8,.8,8,0x1f5a32)}
  const pz=cz-rz;BM.box(4,.25,20,0x8b5a2b,cx,.35,pz+9);for(let k=0;k<=10;k++)for(const sx of [-1.9,1.9])BM.box(.08,1.1,.08,0x222222,cx+sx,.9,pz+k*2);for(const sx of [-1.9,1.9])BM.box(.08,.08,20,0x5b3a22,cx+sx,1.45,pz+9);BM.box(4,.08,.08,0x5b3a22,cx,1.45,pz+19);
- for(let i=0;i<40;i++){const a=i/40*TAU,x=cx+Math.cos(a)*rx*1.25,z=cz+Math.sin(a)*rz*1.25;if(inOther(x,z,null,2))continue;BM.add(TRK,x,.8,z,0x5b3a22,{sy:1.6});cone(BM,x,1.3,z,.9,8.5,0x1f5a32)}
+ for(let i=0;i<40;i++){const a=i/40*TAU,x=cx+Math.cos(a)*rx*1.25,z=cz+Math.sin(a)*rz*1.25;if(inOther(x,z,null,2))continue;if(AGAC.on){AGAC.add(x,0,z,9.8,2,a*5,.92+(i%4)*.04);continue}BM.add(TRK,x,.8,z,0x5b3a22,{sy:1.6});cone(BM,x,1.3,z,.9,8.5,0x1f5a32)}
  signMesh(['GEBZE GÖLETİ'],cx,2.2,pz-9,Math.PI,6,'#1f6b3a','#fff',384);BM.box(.2,2,.2,0x555,cx-2.6,1,pz-9);BM.box(.2,2,.2,0x555,cx+2.6,1,pz-9)}
 // ---- Gebze Camii ----
 {const cx=205,cz=5950,wh=0xf3efe6;BM.box(40,.25,80,0xd9d2c0,165,.12,cz);BM.box(40,14,36,wh,cx,7,cz);BM.box(40.4,.8,36.4,0xe2dccd,cx,14.2,cz);
@@ -1039,7 +1225,7 @@ NOCORR=true;FUELS.forEach(station);NOCORR=false;GSBM=GSB.build(VC);scene.add(GSB
  building(ST,359,y,6461,140,12,4.6,0xe8e4da);BM.box(142,.5,14,0x9aa0a5,359,y+4.9,6460);
  const SG=[['BİLET SATIŞ','#1d4e89'],['YAZIHANE 1','#c62828'],['YAZIHANE 2','#2b7a4a'],['EMANET','#6d4c41'],['YAZIHANE 3','#1565c0'],['BÜFE','#ef6c00'],['YAZIHANE 4','#ad1457'],['WC','#455a64']];
  SG.forEach((s,i)=>signMesh([s[0]],296+i*17,y+3.6,6454.9,Math.PI,8,s[1],'#fff',384));blkRect(289,6455,429,6468);
- for(let x=292;x<430;x+=6){BM.add(TRK,x,y+.8,6474,0x5b3a22,{sy:1.6});cone(BM,x,y+1.3,6474,1,10,0x1f5a32)}
+ for(let x=292;x<430;x+=6){if(AGAC.on){AGAC.add(x,y,6474,11.3,2,x*.37,.92+(x%18)/6*.04);continue}BM.add(TRK,x,y+.8,6474,0x5b3a22,{sy:1.6});cone(BM,x,y+1.3,6474,1,10,0x1f5a32)}
  // tabela direği
  cyl(BM,294,y,6342,.7,15,0xc9ced2);BM.box(10,5,1.3,0xf4f4f4,294,y+16.5,6342);BM.box(10.3,.3,1.4,0xb0b5b9,294,y+14,6342);
  for(const s of [1,-1])signMesh(['GEBZE','OTOGARI'],294,y+16.5,6342-s*.68,s>0?Math.PI:0,9.4,'#f4f4f4','#1d5fb4',512);BLK.push({x:294,z:6342,r:1})}
@@ -1090,7 +1276,7 @@ NOCORR=true;FUELS.forEach(station);NOCORR=false;GSBM=GSB.build(VC);scene.add(GSB
     BM.box(.1,.12,56,0xf7f5ef,fx,g+1.5,cz);BM.box(.1,.12,56,0xf7f5ef,fx,g+.4,cz);BM.box(.8,3.4,.8,0xf7f5ef,fx,g+1.7,cz-2.6);BM.box(.8,3.4,.8,0xf7f5ef,fx,g+1.7,cz+2.6);BM.box(.6,.8,5.4,0xf7f5ef,fx,g+3.6,cz)}
   for(const z of [cz-28.2,cz+28.2])BM.box(29.5,.12,.1,0xf7f5ef,(399.5+429)/2,g+1.5,z);
   rectQuadGreen(400.5,cz-27,428.5,cz+27,g+.06);
-  for(const [x,z] of [[403,cz-20],[403,cz+20],[425,cz-22],[425,cz+22]]){BM.add(TRK,x,g+.8,z,0x5b3f2a,{sy:1.6});cone(BM,x,g+1.2,z,.9,9,0x1f4d2a)}
+  for(const [x,z] of [[403,cz-20],[403,cz+20],[425,cz-22],[425,cz+22]]){if(AGAC.on){AGAC.add(x,g,z,10.2,2,x+z,1);continue}BM.add(TRK,x,g+.8,z,0x5b3f2a,{sy:1.6});cone(BM,x,g+1.2,z,.9,9,0x1f4d2a)}
   signMesh(['KÜÇÜKSU KASRI'],399.2,g+2.6,cz+8,-Math.PI/2,6,'#7a5c2a','#fff',384);
   blkRect(cx-9.6,cz-8,cx+9.6,cz+8)}
  // çay bahçesi
@@ -1118,7 +1304,7 @@ NOCORR=true;FUELS.forEach(station);NOCORR=false;GSBM=GSB.build(VC);scene.add(GSB
   for(const [x,z,c] of [[452,2040,0x2e86c1],[460,2058,0xffffff],[470,2036,0xd03a2a],[448,2064,0x27ae60]]){BM.box(2.4,1,7,c,x,-15.3,z);BM.box(1.6,1,2,0xf4f4f4,x,-14.4,z-.8)}}
  // --- orman: Beykoz korusu, sırt, kuzey yolu, orman yolu ---
  const ok=(x,z)=>!inOther(x,z,null,2.5)&&!inRamp(x,z,6,true)&&!BLK.some(b=>Array.isArray(b.r)?inR(x,z,b.r,1.5):Math.hypot(b.x-x,b.z-z)<b.r+1.5);
- const pine=(x,z,s)=>{const g=G(x);BM.add(TRK,x,g+s*.8,z,0x4a3322,{sy:s*1.6});cone(BM,x,g+s*1.2,z,s*1.1,s*3,0x1f4d2a);cone(BM,x,g+s*2.6,z,s*.8,s*2.4,0x2a5e33)};
+ const pine=(x,z,s)=>{const g=G(x);if(AGAC.on){const hs=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1;AGAC.add(x,g,z,s*5.0,hs<.7?0:1,hs*44,.9+hs*.2);return}BM.add(TRK,x,g+s*.8,z,0x4a3322,{sy:s*1.6});cone(BM,x,g+s*1.2,z,s*1.1,s*3,0x1f4d2a);cone(BM,x,g+s*2.6,z,s*.8,s*2.4,0x2a5e33)};
  for(let i=0;i<620;i++){let x,z;const r=rnd();
    if(r<.3){x=224+rnd()*38;z=450+rnd()*3500}else if(r<.45){x=262+rnd()*36;z=1100+rnd()*900}else if(r<.75){x=262+rnd()*28;z=2100+rnd()*1840}else{x=332+rnd()*90;z=2250+rnd()*1690}
    if(z>1440&&z<1940&&x<284)continue;if(x>236&&x<308&&z>2068&&z<2200)continue;if(x<262&&((z>2270&&z<2660)||(z>3420&&z<3860)))continue;if(x<300&&z>2355&&z<2405)continue;if(ok(x,z))pine(x,z,1+rnd()*.9)}
@@ -1141,7 +1327,7 @@ NOCORR=true;FUELS.forEach(station);NOCORR=false;GSBM=GSB.build(VC);scene.add(GSB
  {const g=Y,bx=417,bz=4005;BM.box(18,4.6,46,0xd6d4cf,bx,g+2.3,bz);BM.box(.2,3.2,40,0x2f5d68,bx-9.02,g+1.8,bz);for(let k=-5;k<=5;k++)BM.box(.25,3.4,.25,0x9aa0a5,bx-9.1,g+1.8,bz+k*4);
   BM.box(1.2,1.3,46.4,0x1d2a44,bx-9.4,g+5.2,bz);signMesh(['ŞİLE BELEDİYESİ OTOBÜS TERMİNALİ'],bx-10.05,g+5.2,bz,-Math.PI/2,34,'#1d2a44','#ffffff',1024);
   BM.box(19,.3,47,0xbfc3c6,bx,g+4.75,bz);BM.box(4,.25,46,0xbfc3c6,bx-11,g+4.2,bz);for(const z of [bz-22,bz+22])BM.box(.3,4.2,.3,0x9aa0a5,bx-12.8,g+2.1,z);
-  for(const z of [bz-18,bz-6,bz+6,bz+18]){BM.box(3,.45,.8,0x6b4a2b,bx-11.5,g+.45,z);BM.box(1.2,.8,1.2,0x4c7a3c,bx-10.6,g+.4,z+3)}
+  for(const z of [bz-18,bz-6,bz+6,bz+18]){BM.box(3,.45,.8,0x6b4a2b,bx-11.5,g+.45,z);if(AGAC.on)AGAC.add(bx-10.6,g,z+3,1.3,5,z,1);else BM.box(1.2,.8,1.2,0x4c7a3c,bx-10.6,g+.4,z+3)}
   for(let z=3975;z<=4035;z+=6)cyl(BM,bx-14,g,z,.12,.9,0xc62828);
   BM.box(.5,14,.5,0x8a8f93,371,g+7,3970);BM.box(1.6,.4,.8,0xe0e0e0,371,g+14,3970);BM.box(.5,14,.5,0x8a8f93,371,g+7,4040);BM.box(1.6,.4,.8,0xe0e0e0,371,g+14,4040);
   for(const [x,z] of [[368,4012],[400,3985]]){const b=mkBus('ibb','ÜSKÜDAR - ŞİLE - AĞVA');b.g.position.set(x,g+.16,z);scene.add(b.g);blkRect(x-1.6,z-6,x+1.6,z+6)}
@@ -1212,9 +1398,9 @@ var TBM2=null;
  // yüzey dokulu düzlem (cephe resmi): nx,nz yüzün baktığı yön
  const facade=(tex,x,y,z,w,h,ry)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshLambertMaterial({map:tex}));m.position.set(x,y,z);m.rotation.y=ry;scene.add(m);return m};
  const ICO0=new THREE.IcosahedronGeometry(1,0),CONE7=new THREE.ConeGeometry(1,1,7);
- const ltree=(x,z,s)=>{const g=G(x,z);if(rnd()<.45){BM.add(TRK,x,g+s*.9,z,0x4a3322,{sy:s*1.8});BM.add(CONE7,x,g+s*3.3,z,[0x245a30,0x2a6634,0x1f4d2a][(rnd()*3)|0],{sx:s*1.5,sz:s*1.5,sy:s*4.6,ry:rnd()*3})}else{BM.add(TRK,x,g+s*1.1,z,0x5b3f2a,{sy:s*2.2});BM.add(ICO0,x,g+s*2.9,z,LEAF[(rnd()*LEAF.length)|0],{sx:s*1.6,sy:s*1.35,sz:s*1.6,ry:rnd()*3})}};
- const pineL=(x,z,s)=>{const g=G(x,z);BM.add(TRK,x,g+s*.9,z,0x3f2c1d,{sy:s*1.8});BM.add(CONE7,x,g+s*3.4,z,[0x1f4d2a,0x24562e,0x1b4426,0x2a5e33][(rnd()*4)|0],{sx:s*1.35,sz:s*1.35,sy:s*5,ry:rnd()*3})};
- const pine=(x,z,s)=>{const g=G(x,z);BM.add(TRK,x,g+s*.8,z,0x4a3322,{sy:s*1.6});cone(BM,x,g+s*1.2,z,s*1.1,s*3,0x1f4d2a);cone(BM,x,g+s*2.6,z,s*.8,s*2.4,0x2a5e33)};
+ const ltree=(x,z,s)=>{const g=G(x,z);if(AGAC.on){const r0=rnd(),r1=rnd(),r2=rnd(),hs=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1;if(r0<.45)AGAC.add(x,g,z,s*5.6,hs<.6?0:hs<.85?1:2,r2*6.283,.9+r1*.2);else AGAC.add(x,g,z,s*4.6,hs<.5?3:4,r2*6.283,.9+r1*.2);return}if(rnd()<.45){BM.add(TRK,x,g+s*.9,z,0x4a3322,{sy:s*1.8});BM.add(CONE7,x,g+s*3.3,z,[0x245a30,0x2a6634,0x1f4d2a][(rnd()*3)|0],{sx:s*1.5,sz:s*1.5,sy:s*4.6,ry:rnd()*3})}else{BM.add(TRK,x,g+s*1.1,z,0x5b3f2a,{sy:s*2.2});BM.add(ICO0,x,g+s*2.9,z,LEAF[(rnd()*LEAF.length)|0],{sx:s*1.6,sy:s*1.35,sz:s*1.6,ry:rnd()*3})}};
+ const pineL=(x,z,s)=>{const g=G(x,z);if(AGAC.on){const r1=rnd(),r2=rnd();AGAC.add(x,g,z,s*5.9,r1<.75?0:1,r2*6.283,.9+r1*.2);return}BM.add(TRK,x,g+s*.9,z,0x3f2c1d,{sy:s*1.8});BM.add(CONE7,x,g+s*3.4,z,[0x1f4d2a,0x24562e,0x1b4426,0x2a5e33][(rnd()*4)|0],{sx:s*1.35,sz:s*1.35,sy:s*5,ry:rnd()*3})};
+ const pine=(x,z,s)=>{const g=G(x,z);if(AGAC.on){const hs=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1;AGAC.add(x,g,z,s*5.0,hs<.7?0:1,hs*44,.9+hs*.2);return}BM.add(TRK,x,g+s*.8,z,0x4a3322,{sy:s*1.6});cone(BM,x,g+s*1.2,z,s*1.1,s*3,0x1f4d2a);cone(BM,x,g+s*2.6,z,s*.8,s*2.4,0x2a5e33)};
  const quadG=(bk,x1,z1,x2,z2,dy,col)=>{bk.quad([x1,G(x1,z1)+dy,z1],[x2,G(x2,z1)+dy,z1],[x2,G(x2,z2)+dy,z2],[x1,G(x1,z2)+dy,z2],col,.125)};
  const bench=(x,z,ry)=>{const g=G(x,z);BM.box(1.9,.12,.55,0x7a5230,x,g+.5,z,ry);BM.box(1.9,.5,.1,0x7a5230,x-Math.sin(ry)*.25,g+.8,z-Math.cos(ry)*.25,ry);for(const s of [-.8,.8])BM.box(.12,.5,.5,0x333,x+Math.cos(ry)*s,g+.25,z-Math.sin(ry)*s,ry)};
 
@@ -1562,8 +1748,8 @@ var IZM={};
  const flagM=new THREE.MeshBasicMaterial({map:flagTex,side:THREE.DoubleSide});
  const pole=(x,z,h,fw,ry)=>{const g=G(x,z);BM.box(.18,h,.18,0xd8dcdf,x,g+h/2,z);const m=new THREE.Mesh(new THREE.PlaneGeometry(fw,fw*.66),flagM);m.position.set(x+Math.sin(ry+Math.PI/2)*fw/2,g+h-fw*.4,z+Math.cos(ry+Math.PI/2)*fw/2);m.rotation.y=ry;scene.add(m)};
  const LEAFI=[0x3c7a35,0x2f6b2c,0x4a8a3a,0x356f30];
- const ltree=(x,z,s)=>{const g=G(x,z);BM.add(TRK,x,g+s*1.1,z,0x5b3f2a,{sy:s*2.2});BM.add(SPH,x,g+s*3,z,LEAFI[(rnd()*4)|0],{sx:s*1.7,sy:s*1.45,sz:s*1.7})};
- const cedar=(x,z,s)=>{const g=G(x,z);BM.add(TRK,x,g+s*1.6,z,0x4a3322,{sy:s*3.2});for(let k=0;k<4;k++)BM.add(CONE,x,g+s*(2.4+k*1.5),z,[0x1f4a2b,0x24532f,0x1b4426][k%3],{sx:s*(2.6-k*.5),sz:s*(2.6-k*.5),sy:s*2.2})};
+ const ltree=(x,z,s)=>{const g=G(x,z);if(AGAC.on){const r=rnd(),hs=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1;AGAC.add(x,g,z,s*4.6,hs<.5?3:4,r*6.283,.9+r*.2);return}BM.add(TRK,x,g+s*1.1,z,0x5b3f2a,{sy:s*2.2});BM.add(SPH,x,g+s*3,z,LEAFI[(rnd()*4)|0],{sx:s*1.7,sy:s*1.45,sz:s*1.7})};
+ const cedar=(x,z,s)=>{const g=G(x,z);if(AGAC.on){const hs=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1;AGAC.add(x,g,z,s*8.0,0,hs*44,.85+hs*.2);return}BM.add(TRK,x,g+s*1.6,z,0x4a3322,{sy:s*3.2});for(let k=0;k<4;k++)BM.add(CONE,x,g+s*(2.4+k*1.5),z,[0x1f4a2b,0x24532f,0x1b4426][k%3],{sx:s*(2.6-k*.5),sz:s*(2.6-k*.5),sy:s*2.2})};
  const blk=(x0,z0,x1,z1)=>{blkRect(x0,z0,x1,z1);NOB.push([x0,z0,x1,z1])};
  // ---- Gebze Otogarı peronları (aynalama sonrası koordinatlar): numaralar ve mavi otobüsün peronu ----
  {const gy=G(-91,6440);let n=1;for(let k=0;k<4;k++)for(const dx of [-7,7]){signMesh(['PERON '+n],260-(314+k*30+dx),gy+5.1,6431.4,Math.PI,2.6,'#1d4e89','#ffffff',256);n++}
@@ -1805,6 +1991,7 @@ H=Hnew;for(const s of RSEG)s.el=Math.max(s.ya-H(s.ax,s.az),s.yb-H(s.bx,s.bz))>1.
 const po=(f)=>({polygonOffset:true,polygonOffsetFactor:f,polygonOffsetUnits:f});
 scene.add(GR.build(mat(TGR)),AS.build(mat(TAS,po(-2))),ASR.build(mat(TAS,po(-3))),DRT.build(mat(TDRT,po(-2))),SK.build(mat(TSW,po(-1))),MK.build((()=>{const m=new THREE.MeshLambertMaterial(Object.assign({vertexColors:true},po(-6)));(m.userData||(m.userData={})).kind='mk';return m})()),
   (RLM=RL.build(VC)),LP.build(VC),LH.build(new THREE.MeshBasicMaterial({vertexColors:true})),TN.build(VC),TL.build(new THREE.MeshBasicMaterial({vertexColors:true})),BM.build(VC),KB.build(VC),RF.build(RFM),ST.build(mat(WIN[0])),STL.build(mat(WIN[1])),STB.build(mat(WBAL)));
+AGAC.bindStatic(); // eski dünyanın ağaçları kalıcı
 // ================= OYUN =================
 window.onerror=(m,u,l)=>{const h=$('hint');if(h)h.textContent='Hata: '+m+' ('+l+')'};
 // ---- ses ----
@@ -2935,6 +3122,7 @@ var RAREAS=[];
   let x=o.position.x,z=o.position.z;
   if(x===0&&z===0&&o.isMesh&&o.geometry&&o.geometry.attributes&&o.geometry.attributes.position){const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const b=g.boundingBox;if(b){x=(b.min.x+b.max.x)/2;z=(b.min.z+b.max.z)/2}}
   const r=RG(x,z);if(r<0){scene.remove(o);continue}o.position.x+=RO[r][0];o.position.z+=RO[r][1]}
+ if(AGAC.on)AGAC.remap(TR);
  if(remap.has(RLM))RLM=remap.get(RLM);if(remap.has(TBM))TBM=remap.get(TBM);if(TBM2&&remap.has(TBM2))TBM2=remap.get(TBM2);if(GSBM&&remap.has(GSBM))GSBM=remap.get(GSBM);
  // NPC döngüleri: kesim çizgisini geçen yerlere uzun yol eklenir
  const trPath=pts=>{const out=[],n=pts.length,push=p=>{const l=out[out.length-1];if(!l||Math.hypot(l[0]-p[0],l[1]-p[1])>.05)out.push(p)};
@@ -2997,7 +3185,7 @@ var RAREAS=[];
  const PO=f=>({polygonOffset:true,polygonOffsetFactor:f,polygonOffsetUnits:f});
  const MT={GR:mat(TGR),AS:mat(TAS,PO(-2)),AS2:mat(TAS,PO(-3)),AS3:mat(TAS,PO(-4)),AS4:mat(TAS,PO(-5)),DRT:mat(TDRT,PO(-2)),SK:mat(TSW,PO(-1)),MK:new THREE.MeshLambertMaterial(Object.assign({vertexColors:true},PO(-6))),BM:VC,RF:RFM,TD:TDM,LP:VC,LH:new THREE.MeshBasicMaterial({vertexColors:true}),ST:mat(WIN[0]),STL:mat(WIN[1]),STB:mat(WBAL)};
  const SHADOW={BM:1,RF:1,TD:1,ST:1,STL:1,STB:1,LP:1};
- const finish=(B,ox,oz)=>{const grp=new THREE.Group();for(const k in B){const b=B[k];if(!b.i.length)continue;for(let i=0;i<b.p.length;i+=3){b.p[i]-=ox;b.p[i+2]-=oz}const m=b.build(MT[k]);m.position.set(ox,0,oz);m.frustumCulled=true;m.geometry.computeBoundingSphere();m.castShadow=!!SHADOW[k];m.userData.bake=0;grp.add(m)}return grp};
+ const finish=(B,ox,oz)=>{const grp=new THREE.Group();for(const k in B){const b=B[k];if(!b.i.length)continue;for(let i=0;i<b.p.length;i+=3){b.p[i]-=ox;b.p[i+2]-=oz}const m=b.build(MT[k]);m.position.set(ox,0,oz);m.frustumCulled=true;m.geometry.computeBoundingSphere();m.castShadow=!!SHADOW[k];m.userData.bake=0;grp.add(m)}AGAC.bind(grp);return grp};
  const newB=()=>{const B={GR:new Bake(),AS:new Bake(),AS2:new Bake(),AS3:new Bake(),AS4:new Bake(),SK:new Bake(),MK:new Bake(),DRT:new Bake(),BM:new Bake(),RF:new Bake(),TD:new Bake(),ST:new Bake(),STL:new Bake(),STB:new Bake(),LP:new Bake(),LH:new Bake()};if(window.GFX&&GFX.lin){B.GR.fn=1;B.TD.fn=1}return B};
  const rng=seed=>{let a=seed>>>0;return ()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}};
  const CONE7=new THREE.ConeGeometry(1,1,7),ICO1=new THREE.IcosahedronGeometry(1,0),PYR4=new THREE.ConeGeometry(1,1,4).rotateY(Math.PI/4),CYL8=new THREE.CylinderGeometry(1,1,1,8);
@@ -3055,6 +3243,11 @@ var RAREAS=[];
     for(const f of g.F){const e=f.hw+(f.sw||0)+12;if(Math.min(Math.abs(la-f.lat),Math.abs(lb-f.lat))<e)return true}return false}:null;
   for(let a=0;a<rows.length-1;a++){const sa=rows[a],sb=rows[a+1];for(let j=0;j<LS.length-1;j++){const la=LS[j],lb=LS[j+1],h1=hrow[a][j],h2=hrow[a][j+1],h3=hrow[a+1][j+1],h4=hrow[a+1][j];
     const A=P(sa,la),Bp=P(sa,lb),C=P(sb,lb),D=P(sb,la),mid=(h1+h2+h3+h4)/4;(WALL&&WALL(la,lb,h1,h2,h3,h4)?B.TD:B.GR).quad([A[0],h1,A[1]],[Bp[0],h2,Bp[1]],[C[0],h3,C[1]],[D[0],h4,D[1]],gcolN(mid,(la+lb)/2,(sa+sb)/2+g.A0,forest&&mid>Y0+30),.1)}}
+  if(window.GFX&&GFX.lin){const NR=rows.length,NL=LS.length,GP=rows.map((s,a)=>LS.map((l,j)=>{const q=P(s,l);return [q[0],hrow[a][j],q[1]]})),NM=new Map();
+   for(let a=0;a<NR;a++)for(let j=0;j<NL;j++){const A0=GP[Math.max(0,a-1)][j],A1=GP[Math.min(NR-1,a+1)][j],L0=GP[a][Math.max(0,j-1)],L1=GP[a][Math.min(NL-1,j+1)];
+    const sx=A1[0]-A0[0],sy=A1[1]-A0[1],sz=A1[2]-A0[2],lx=L1[0]-L0[0],ly=L1[1]-L0[1],lz=L1[2]-L0[2];let nx=sy*lz-sz*ly,ny=sz*lx-sx*lz,nz=sx*ly-sy*lx;let l=Math.hypot(nx,ny,nz)||1;if(ny<0)l=-l;
+    NM.set(Math.round(GP[a][j][0]*8)+','+Math.round(GP[a][j][2]*8),[nx/l,ny/l,nz/l])}
+   const pp=B.GR.p,nn=B.GR.n;for(let k=0;k<pp.length;k+=3){const v=NM.get(Math.round(pp[k]*8)+','+Math.round(pp[k+2]*8));if(v){nn[k]=v[0];nn[k+1]=v[1];nn[k+2]=v[2]}}}
   // ---- cep ve bağlantı yardımcıları ----
   // yol kenarına bitişik cepler (şerit, benzinlik, dinlenme): omuz yerine asfalt, kesik kenar çizgisi
   const adj=(f,sd)=>g.P.filter(p=>!p.nd&&(sd<0?(p.l1>=f.lat-f.hw-f.sw-1.5&&p.l1<=f.lat-f.hw+.5):(p.l0<=f.lat+f.hw+f.sw+1.5&&p.l0>=f.lat+f.hw-.5))).concat((g.OPEN||[]).filter(o=>o.sd===sd).map(o=>({s0:o.s0,s1:o.s1,open:true})));
@@ -3108,13 +3301,19 @@ var RAREAS=[];
     const lu=ou+(lower?.35:-.35),lv=ov+(lower?.35:-.35),mm=P((u+v)/2,(lu+lv)/2);if(UZ.inAsphNC&&UZ.inAsphNC(mm[0],mm[1],.3))continue;
     const a1=P(u,lu-.1),b1=P(u,lu+.1),c1=P(v,lv+.1),d1=P(v,lv-.1),my=yy+.03;B.MK.quad([a1[0],my,a1[1]],[b1[0],my,b1[1]],[c1[0],my,c1[1]],[d1[0],my,d1[1]],0xffffff,.05)}}
   const onAny=(s,l,m)=>{for(const f of g.F)if(Math.abs(l-f.lat)<f.hw+f.sw+m)return true;for(const p of g.P)if(s>p.s0-m&&s<p.s1+m&&l>p.l0-m&&l<p.l1+m)return true;if(UZ.keep){const q=P(s,l);if(UZ.keep(q[0],q[1],m))return true}return false};
-  const tree=(s,l,sc,pine)=>{const p=P(s,l),y=H(p[0],p[1]);if(y<Y0+.5)return;if(pine||R()<.4){B.BM.add(TRK,p[0],y+sc*.9,p[1],0x3f2c1d,{sy:sc*1.8});B.BM.add(CONE7,p[0],y+sc*3.4,p[1],PINEC[(R()*4)|0],{sx:sc*1.35,sz:sc*1.35,sy:sc*5,ry:R()*3})}
+  const tree=(s,l,sc,pine)=>{const p=P(s,l),y=H(p[0],p[1]);if(y<Y0+.5)return;
+    if(AGAC.on){const pn=pine||R()<.4,r1=R(),r2=R();AGAC.add(p[0],y,p[1],pn?sc*5.9:sc*4.25,pn?(r1<.6?0:r1<.85?1:2):(r1<.5?3:4),r2*6.283,.9+r1*.2);
+     // yuvarlak çalılar (yalnız Orta/Yüksek): ağacın çevresine 1-3 tane, yol ve meydanlardan uzak
+     const hb=Math.abs(Math.sin(p[0]*12.9898+p[1]*78.233)*43758.5453)%1;if(hb<.6){const nb=1+((hb*10)|0)%3;for(let k=0;k<nb;k++){const a=hb*40+k*2.1,rr=2.4+((hb*97+k*.37)%1)*3,ss=s+Math.cos(a)*rr,ll=l+Math.sin(a)*rr;if(onAny(ss,ll,3))continue;const q=P(ss,ll),yq=H(q[0],q[1]);if(yq<Y0+.5)continue;AGAC.add(q[0],yq,q[1],.9+((hb*53+k*.61)%1)*.9,5,a*3,.88+k*.08)}}
+     return}
+    if(pine||R()<.4){B.BM.add(TRK,p[0],y+sc*.9,p[1],0x3f2c1d,{sy:sc*1.8});B.BM.add(CONE7,p[0],y+sc*3.4,p[1],PINEC[(R()*4)|0],{sx:sc*1.35,sz:sc*1.35,sy:sc*5,ry:R()*3})}
     else{B.BM.add(TRK,p[0],y+sc*1.1,p[1],0x5b3f2a,{sy:sc*2.2});B.BM.add(ICO1,p[0],y+sc*2.9,p[1],LEAFC[(R()*5)|0],{sx:sc*1.6,sy:sc*1.35,sz:sc*1.6,ry:R()*3})}};
   const flatY=(s,l,w,d)=>{let m=1e9;for(const [a,b] of [[-w/2,-d/2],[w/2,-d/2],[-w/2,d/2],[w/2,d/2]]){const p=P(s+a,l+b);m=Math.min(m,H(p[0],p[1]))}return m};
-  const apt=(s,l,w,d,h)=>{const p=P(s,l),y0=flatY(s,l,w,d)-.6;if(y0<Y0+.4)return;const ry=rot(s),cols=[0xe8d8c0,0xd9cbb2,0xf0e6d2,0xc9b79c,0xe2c9a6,0xd7d2c6];const bk=h>12&&R()<.5?B.STB:R()<.15?B.STL:B.ST;
+  const FP=[];// orman katmanı için bina/tarla izleri (yalnız Orta/Yüksek kullanır)
+  const apt=(s,l,w,d,h)=>{const p=P(s,l),y0=flatY(s,l,w,d)-.6;if(y0<Y0+.4)return;FP.push([s,l,Math.max(w,d)/2+5]);const ry=rot(s),cols=[0xe8d8c0,0xd9cbb2,0xf0e6d2,0xc9b79c,0xe2c9a6,0xd7d2c6];const bk=h>12&&R()<.5?B.STB:R()<.15?B.STL:B.ST;
     bk.add(bgeo(w,h+.6,d),p[0],y0+(h+.6)/2,p[1],cols[(R()*6)|0],{ry,ao:y0,uv:(i,u,v)=>{const f=i>>2;if(f===0||f===1)return [u*d/4,v*h/4];if(f===4||f===5)return [u*w/4,v*h/4];return [.03,.03]}});
     B.BM.add(bgeo(w+.4,.3,d+.4),p[0],y0+h+.75,p[1],0xb9b5aa,{ry})};
-  const house=(s,l,w,d,h,col,roof)=>{const p=P(s,l),y0=flatY(s,l,w,d)-.4;if(y0<Y0+.3)return;const ry=rot(s);B.BM.add(bgeo(w,h,d),p[0],y0+h/2,p[1],col,{ry,ao:y0});B.RF.add(PYR4,p[0],y0+h+Math.min(w,d)*.17,p[1],roof,{sx:(w+.7)/1.4142,sz:(d+.7)/1.4142,sy:Math.min(w,d)*.34,ry:ry})};
+  const house=(s,l,w,d,h,col,roof)=>{const p=P(s,l),y0=flatY(s,l,w,d)-.4;if(y0<Y0+.3)return;FP.push([s,l,Math.max(w,d)/2+5]);const ry=rot(s);B.BM.add(bgeo(w,h,d),p[0],y0+h/2,p[1],col,{ry,ao:y0});B.RF.add(PYR4,p[0],y0+h+Math.min(w,d)*.17,p[1],roof,{sx:(w+.7)/1.4142,sz:(d+.7)/1.4142,sy:Math.min(w,d)*.34,ry:ry})};
   const LV=g.ax==='z'?[1,0]:[0,1];
   const lampAt=(s,l,face)=>{const p=P(s,l),y=H(p[0],p[1]),ry=rot(s);const fx=face*LV[0],fz=face*LV[1];
     B.LP.add(bgeo(.16,6.5,.16),p[0],y+3.25,p[1],0x4a545b,{});B.LP.add(bgeo(1.4,.14,.14),p[0]+fx*.6,y+6.5,p[1]+fz*.6,0x4a545b,{ry});B.LH.add(bgeo(.6,.14,.4),p[0]+fx*1.2,y+6.38,p[1]+fz*1.2,0xfff0b8,{ry})};
@@ -3131,7 +3330,7 @@ var RAREAS=[];
   if(st==='beykoz'){for(let s=Math.ceil(s0/36)*36;s<s1;s+=36){lampAt(s,1024.5-1012+ml,-1);if(s+18<s1)lampAt(s+18,999.5-1012+ml,1)}}
   if(st==='koy'){
    // tarlalar, çiftlik evleri, saman, ağaçlar
-   const fc=[0xd9c06a,0xb89a55,0x8fae4a,0xc9b26a,0x9c7b4a];for(let i=0;i<4;i++){const side=R()<.5?-1:1,d=14+R()*90,w=30+R()*40,dd=24+R()*30,s=s0+R()*len,l=side<0?Fmin-d-w/2:Fmax+d+w/2,col=fc[(R()*5)|0];
+   const fc=[0xd9c06a,0xb89a55,0x8fae4a,0xc9b26a,0x9c7b4a];for(let i=0;i<4;i++){const side=R()<.5?-1:1,d=14+R()*90,w=30+R()*40,dd=24+R()*30,s=s0+R()*len,l=side<0?Fmin-d-w/2:Fmax+d+w/2,col=fc[(R()*5)|0];FP.push([s,l,Math.max(w,dd)/2+3]);
      for(let a=0;a<3;a++)for(let b=0;b<3;b++){const sa=s-dd/2+dd*a/3,sb=s-dd/2+dd*(a+1)/3,la=l-w/2+w*b/3,lb=l-w/2+w*(b+1)/3,Pp=[P(sa,la),P(sa,lb),P(sb,lb),P(sb,la)];B.MK.quad(...Pp.map(q=>[q[0],H(q[0],q[1])+.06,q[1]]),col,.05)}}
    const nT=Math.round(len*.12);for(let i=0;i<nT;i++){const side=R()<.5?-1:1,d=8+R()*R()*300,l=side<0?Fmin-d:Fmax+d,s=s0+R()*len;if(onAny(s,l,4))continue;tree(s,l,1+R()*.7,R()<.3)}
    if(R()<.75){const side=R()<.5?-1:1,s=s0+20+R()*(len-40),l=side<0?Fmin-12-R()*14:Fmax+12+R()*14;if(!onAny(s,l,6)){const WC2=[0xf1ede2,0xeae0c8,0xe8d5b5,0xf5f0e6];house(s,l,8+R()*3,7+R()*2,5.5+R()*1.5,WC2[(R()*4)|0],[0xb3472f,0x9c3b28,0xa85a3c][(R()*3)|0])}}
@@ -3153,6 +3352,16 @@ var RAREAS=[];
        if(R()<.35){const q2=P(sc,l-d/2-1.1);B.BM.add(bgeo(2.2,.15,w*.8),q2[0],y0+3.1,q2[1],[0xc62828,0x2e7d32,0x1565c0,0xef6c00][(R()*4)|0],{ry})}}
      s+=w+2+R()*8}
    const nT=Math.round(len*.5);for(let i=0;i<nT;i++){const s=s0+R()*len,l=518+R()*R()*330;tree(s,l,1.1+R()*.7,R()<.25)}}
+  // ---- ormanlar (Orta/Yüksek): tepelerde sık, yola yakın seyrek; yamalar alçak frekanslı gürültüyle ----
+  if(AGAC.on){const FD=({kmo:1,sile:.95,beykoz:.9,tem:.45,gebze:.25,sub:.18,koy:.3})[st]||0;
+   if(FD){const GS=FD>.8?9:11;const hz=(a,b)=>Math.abs(Math.sin(a*12.9898+b*78.233)*43758.5453)%1,fN=(x,z)=>.5+.25*Math.sin(x/233+z/411)+.15*Math.sin(x/97-z/151+2.3)+.1*Math.sin(x/41+z/57+.7);
+    for(let s=Math.ceil(s0/GS)*GS;s<s1;s+=GS)for(let side=-1;side<=1;side+=2){
+     for(let d=16;d<430;d+=GS){const l0=side<0?Fmin-d:Fmax+d,h1=hz(s*.731+l0,l0*.613-s),h2=hz(l0*1.37+s*.17,s*.29-l0),ss=s+(h1-.5)*GS*.9,ll=l0+(h2-.5)*GS*.9,p=P(ss,ll);
+      // önce yükseklik çarpanı olmadan üst sınırla ele (H pahalı), sonra tam yoğunlukla
+      const rr=hz(p[0]*.37+1.3,p[1]*.91-.7),d0=FD*(.5+.5*ssm(.36,.6,fN(p[0],p[1])))*ssm(14,45,d);if(rr>=d0)continue;
+      const y=H(p[0],p[1]);if(y<Y0+.5||rr>=d0*(.45+.55*ssm(2,16,y-Y0)))continue;
+      if(onAny(ss,ll,5))continue;let bad=false;for(const f of FP)if(Math.abs(ss-f[0])<f[2]&&Math.abs(ll-f[1])<f[2]){bad=true;break}if(bad)continue;
+      const h3=hz(p[1]*.53,p[0]*.71),bl=h3<.55;AGAC.add(p[0],y,p[1],(bl?8.5:9.5)+h1*6.5,bl?(h2<.5?3:4):(h2<.75?0:1),h3*44,.82+h2*.26)}}}}
   // tabelalar
   const signs=[];
   // ---- dinlenme tesisleri (benzinlik w2'de FUELS'e eklendi; burada otopark, peron, binalar) ----
@@ -3210,7 +3419,15 @@ var RAREAS=[];
  // boş alanlarda ormanlar (yalnız yakındaki karolarda)
  function tileTrees(ix,iz){const x0=ix*TS,z0=iz*TS,R=rng(ix*73856093^iz*19349663),Bt={BM:new Bake()};NOMIR=true;NOTAG=true;let k=0;
   for(let t=0;t<40;t++){const X=x0+R()*TS,Z=z0+R()*TS;if(covered(X,Z)||(gapAt(X,Z)&&!(UZ.treeOK&&UZ.treeOK(X,Z)))||onRoad(X,Z)||(UZ.noTree&&UZ.noTree(X,Z)))continue;const y=H(X,Z);if(y<Y0+1)continue;const sc=1.3+R()*1.2;
+    if(AGAC.on){const r1=R(),r2=R();AGAC.add(X,y,Z,sc*5.9,r1<.75?0:1,r2*6.283,.9+r1*.2);k++;
+      const hb=Math.abs(Math.sin(X*12.9898+Z*78.233)*43758.5453)%1;if(hb<.45){const a=hb*60,X2=X+Math.cos(a)*3.2,Z2=Z+Math.sin(a)*3.2;if(!covered(X2,Z2)&&!onRoad(X2,Z2)&&!(UZ.noTree&&UZ.noTree(X2,Z2))){const y2=H(X2,Z2);if(y2>=Y0+1)AGAC.add(X2,y2,Z2,1+hb*1.6,5,a,.9+hb*.2)}}
+      continue}
     Bt.BM.add(TRK,X,y+sc*.9,Z,0x3f2c1d,{sy:sc*1.8});Bt.BM.add(CONE7,X,y+sc*3.4,Z,PINEC[(R()*4)|0],{sx:sc*1.35,sz:sc*1.35,sy:sc*5,ry:R()*3});k++}
+  if(AGAC.on){const GS=14;const hz=(a,b)=>Math.abs(Math.sin(a*12.9898+b*78.233)*43758.5453)%1,fN=(x,z)=>.5+.25*Math.sin(x/233+z/411)+.15*Math.sin(x/97-z/151+2.3)+.1*Math.sin(x/41+z/57+.7);
+   for(let gz=GS/2;gz<TS;gz+=GS)for(let gx=GS/2;gx<TS;gx+=GS){const h1=hz(x0+gx,z0+gz),h2=hz(z0+gz+3.7,x0+gx-1.9),X=x0+gx+(h1-.5)*GS*.9,Z=z0+gz+(h2-.5)*GS*.9;
+    const rr=hz(X*.37+1.3,Z*.91-.7),d0=.75*(.2+.8*ssm(.4,.62,fN(X,Z)));if(rr>=d0)continue;const y=H(X,Z);if(y<Y0+1||rr>=d0*(.4+.6*ssm(3,20,y-Y0)))continue;
+    if(covered(X,Z)||(gapAt(X,Z)&&!(UZ.treeOK&&UZ.treeOK(X,Z)))||onRoad(X,Z)||(UZ.noTree&&UZ.noTree(X,Z)))continue;
+    const h3=hz(Z*.53,X*.71),bl=h3<.5;AGAC.add(X,y,Z,(bl?7.5:9)+h1*6,bl?(h2<.5?3:4):(h2<.75?0:1),h3*44,.82+h2*.26);k++}}
   const g2=k?finish(Bt,x0+TS/2,z0+TS/2):null;NOMIR=false;NOTAG=false;if(g2)scene.add(g2);return g2}
 
  // ---- akış (yakındaki parçaları yükle, uzaktakileri at) ----
@@ -3495,7 +3712,7 @@ return {ssm,clamp,GP,XC,NT,latD,zoneW,FL,FLG,ELL,flat,flatG,ellipse,EL,GRID,CS,g
    _c.setHex(UZ.gcolN(y,X,Z,y>Y0+18));if(CA){CA[3*i]=_c.r;CA[3*i+1]=_c.g;CA[3*i+2]=_c.b}ch++}
   if(ch){pa.needsUpdate=true;if(ca)ca.needsUpdate=true;m.geometry.computeBoundingSphere()}}
  // ---- sabit geometriyi bir dikdörtgende silme (üçgen indeksleri boşa çıkarılır); zemin/asfalt/kaldırım korunur ----
- NC.erase=(x0,z0,x1,z1,o)=>{o=o||{};let n=0;const keep=m=>m.material&&(m.material.map===TGR||m.material.map===TAS||m.material.map===TSW||m.material.map===TDRT);
+ NC.erase=(x0,z0,x1,z1,o)=>{o=o||{};let n=0;if(AGAC.on&&!o.only)n+=AGAC.erase(x0,z0,x1,z1,o.yMin);const keep=m=>m.material&&(m.material.map===TGR||m.material.map===TAS||m.material.map===TSW||m.material.map===TDRT);
   for(const m of statics){if(keep(m))continue;if(o.only&&!o.only(m))continue;const g=m.geometry,pa=g.attributes.position,ix=g.index;if(!ix)continue;let bb=m.userData.bb2;if(!bb){const A=pa.array;bb=[1e18,-1e18,1e18,-1e18];for(let i=0;i<A.length;i+=3){if(A[i]<bb[0])bb[0]=A[i];if(A[i]>bb[1])bb[1]=A[i];if(A[i+2]<bb[2])bb[2]=A[i+2];if(A[i+2]>bb[3])bb[3]=A[i+2]}m.userData.bb2=bb}
    if(bb[1]+m.position.x<x0||bb[0]+m.position.x>x1||bb[3]+m.position.z<z0||bb[2]+m.position.z>z1)continue;const A=ix.array,ox=m.position.x,oz=m.position.z,yMin=o.yMin==null?-1e9:o.yMin;let any=false;
    const PA=pa.array,inside=v=>{const X=PA[3*v]+ox,Z=PA[3*v+2]+oz;return X>x0&&X<x1&&Z>z0&&Z<z1&&PA[3*v+1]>yMin};
@@ -3528,9 +3745,9 @@ return {ssm,clamp,GP,XC,NT,latD,zoneW,FL,FLG,ELL,flat,flatG,ellipse,EL,GRID,CS,g
  const TRWY=mkTex((q,w,h)=>{q.fillStyle='#555a60';q.fillRect(0,0,w,h);q.fillStyle='#f4f4f4';q.fillRect(w/2-2,0,4,h*.55)},32,128,true);
  if(window.GFX&&GFX.nmap){GFX.nm(TGLS,.5);GFX.nm(TOFF,2);GFX.nm(TSTR,1.6);GFX.nm(TTIL,2.2,.018);GFX.nm(TSTN,2.4,.022)}
  const MT2=Object.assign({},UZ.MT,{GLS:mat(TGLS),OFF:mat(TOFF),STR:mat(TSTR),TIL:mat(TTIL),STN:mat(TSTN),RWY:mat(TRWY,PO(-2)),EM:new THREE.MeshBasicMaterial({vertexColors:true})});
- const SHADOW={BM:1,ST:1,STL:1,STB:1,LP:1,GLS:1,OFF:1,STR:1,TIL:1,STN:1};
+ const SHADOW={BM:1,RF:1,TD:1,ST:1,STL:1,STB:1,LP:1,GLS:1,OFF:1,STR:1,TIL:1,STN:1};
  const newB=()=>{const B={};for(const k in MT2)B[k]=new Bake();return B};
- function finish2(B,ox,oz,grp){grp=grp||new THREE.Group();for(const k in B){const b=B[k];if(!b.i.length)continue;for(let i=0;i<b.p.length;i+=3){b.p[i]-=ox;b.p[i+2]-=oz}const m=b.build(MT2[k]);m.position.set(ox,0,oz);m.frustumCulled=true;if(m.geometry.computeBoundingSphere)m.geometry.computeBoundingSphere();m.castShadow=!!SHADOW[k];m.userData.bake=0;m.userData.bk=k;grp.add(m)}return grp}
+ function finish2(B,ox,oz,grp){grp=grp||new THREE.Group();for(const k in B){const b=B[k];if(!b.i.length)continue;for(let i=0;i<b.p.length;i+=3){b.p[i]-=ox;b.p[i+2]-=oz}const m=b.build(MT2[k]);m.position.set(ox,0,oz);m.frustumCulled=true;if(m.geometry.computeBoundingSphere)m.geometry.computeBoundingSphere();m.castShadow=!!SHADOW[k];m.userData.bake=0;m.userData.bk=k;grp.add(m)}AGAC.bind(grp);return grp}
  NC.newB=newB;NC.finish2=finish2;NC.MT2=MT2;
  // ---- yapı taşları ----
  const BX=(B,k,w,h,d,x,y,z,col,ry,o)=>{B[k].add(bgeo(w,h,d),x,y,z,col,Object.assign({ry:ry||0},o||{}))};
@@ -3548,7 +3765,8 @@ return {ssm,clamp,GP,XC,NT,latD,zoneW,FL,FLG,ELL,flat,flatG,ellipse,EL,GRID,CS,g
  const FR=(x,z,ry)=>{const c=Math.cos(ry),s=Math.sin(ry);return (a,b)=>[x+a*c+b*s,z-a*s+b*c]};
  NC.P2={BX,WBOX,CYL,DOME,CONE,RINGM,FR,cylG,domeG};
  // ağaçlar, lambalar
- const tree=(B,x,z,y,sc,R,pine)=>{if(pine){B.BM.add(UZ.TRK||TRK,x,y+sc*.9,z,0x3f2c1d,{sy:sc*1.8});B.BM.add(CONE7,x,y+sc*3.4,z,PINEC[(R()*4)|0],{sx:sc*1.35,sz:sc*1.35,sy:sc*5,ry:R()*3});return}
+ const tree=(B,x,z,y,sc,R,pine)=>{if(AGAC.on){const r1=R(),r2=R();AGAC.add(x,y,z,pine?sc*5.9:sc*4.25,pine?(r1<.6?0:r1<.85?1:2):(r1<.5?3:4),r2*6.283,.9+r1*.2);return}
+  if(pine){B.BM.add(UZ.TRK||TRK,x,y+sc*.9,z,0x3f2c1d,{sy:sc*1.8});B.BM.add(CONE7,x,y+sc*3.4,z,PINEC[(R()*4)|0],{sx:sc*1.35,sz:sc*1.35,sy:sc*5,ry:R()*3});return}
   B.BM.add(TRK,x,y+sc*1.1,z,0x5b3f2a,{sy:sc*2.2});B.BM.add(ICO1,x,y+sc*2.9,z,LEAFC[(R()*5)|0],{sx:sc*1.6,sy:sc*1.35,sz:sc*1.6,ry:R()*3})};
  const palm=(B,x,z,y,sc,R)=>{for(let i=0;i<5;i++)B.BM.add(TRK,x+i*.06,y+.9+i*1.6*sc,z,0x8a6a45,{sy:1.7*sc,sx:.8,sz:.8});for(let k=0;k<7;k++){const a=k/7*TAU+R();B.BM.add(bgeo(.5,.12,3.4*sc),x+Math.sin(a)*1.5*sc,y+8.2*sc,z+Math.cos(a)*1.5*sc,0x3f8a3a,{ry:a,rx:.35})}};
  const lampA=(B,x,z,y,fx,fz)=>{B.LP.add(bgeo(.16,6.5,.16),x,y+3.25,z,0x4a545b,{});const ry=Math.atan2(fx,fz);B.LP.add(bgeo(.14,.14,1.4),x+fx*.6,y+6.5,z+fz*.6,0x4a545b,{ry});B.LH.add(bgeo(.4,.14,.6),x+fx*1.2,y+6.38,z+fz*1.2,0xfff0b8,{ry})};
@@ -3722,7 +3940,7 @@ return {ssm,clamp,GP,XC,NT,latD,zoneW,FL,FLG,ELL,flat,flatG,ellipse,EL,GRID,CS,g
  L.tuzlaBel=(k,R)=>{k.plaza(-36,36,10,26,0xd9d6cf);k.box('BM',46,12,18,0,6,0,0xf6f6f4);k.box('GLS',44,3,.4,0,10.2,9.1,0x23466e);for(let a=-21;a<=21;a+=6)k.box('GLS',3,8,.4,a,4.4,9.1,0x284b70);
   for(let a=-23;a<=23;a+=6)k.box('BM',1.6,12,1.4,a,6,9.6,0xffffff);k.box('BM',16,14.6,3,0,7.3,10.2,0xffffff);k.box('GLS',11,10,.4,0,6,11.8,0x284b70);for(const a of [-6,-2,2,6])k.cyl('BM',.6,.6,13,a,6.5,12.4,0xffffff,10);
   k.box('BM',47,1,19,0,12.5,0,0xf0f0ee);k.cyl('BM',4.2,4.2,1.6,0,13.6,-2,0xeeeeee,16);k.dome('BM',4.3,0,14.4,-2,0xd9dcdf,.55,14);k.txt(['T.C. TUZLA BELEDİYE BAŞKANLIĞI'],0,12.2,11.75,9,'#ffffff','#1d3b5c');k.box('GLS',2.4,3.4,.3,0,1.7,12.05,0xbfd6e6);
-  for(const a of [-30,-27,-24])k.pole(a,18,11);for(let a=-30;a<=30;a+=3)k.box('BM',1.6,.7,1.4,a,.35,22,0x4f8a3c)}
+  for(const a of [-30,-27,-24])k.pole(a,18,11);for(let a=-30;a<=30;a+=3){if(AGAC.on){const p=k.L(a,22);AGAC.add(p[0],k.y,p[1],1.2+(a%2?.15:0),5,a*1.7,.95+(a%3)*.04)}else k.box('BM',1.6,.7,1.4,a,.35,22,0x4f8a3c)}}
  // 12) Emniyet Müdürlüğü: beyaz panel + lacivert cam, koyu giriş kulesi, taş istinat duvarı
  L.tuzlaEmn=(k,R)=>{k.plaza(-24,24,9,16,0xd4d0c8);k.wbox('OFF',36,13,18,0,6.5,0,0xe3e6e9,3.6);k.box('GLS',36,4.4,.4,0,5.4,9.1,0x30506e);k.box('BM',36.4,.5,18.4,0,13.2,0,0xcfd3d6);k.box('BM',30,1.4,12,-2,14,-2,0xd9dcdf);
   k.box('BM',6,16,3.2,8,8,9.6,0x4a4f55);k.box('GLS',2.4,13,.3,8,8,11.25,0x30506e);k.txt(['TUZLA EMNİYET MÜDÜRLÜĞÜ'],8,15,11.3,5.4,'#4a4f55','#ffffff');
@@ -4264,9 +4482,12 @@ void main(){vec3 d=normalize(vDir);float u=fract(atan(d.z,d.x)*0.15915494+uOff);
    const rt=pm.fromEquirectangular(et);scene.environment=rt.texture;if(envRT)envRT.dispose();envRT=rt;et.dispose();R.env=2}catch(e){R.info+='sky:'+e.message+' '}};
   img.onerror=()=>{R.info+='sky:yok '};img.src='doku/gok.jpg';
   // karakol (gece) sahnesi: gökyüzü ışığını kıs, dönüşte geri getir
-  if(typeof night==='function'){const n0=night;night=function(on){n0(on);if(on){scene.background.convertLinearToSRGB();scene.fog.color.convertLinearToSRGB();(Q.mats||[]).forEach(m=>{m.envMapIntensity=.05})}else{scene.background.copy(FOG);scene.fog.color.copy(FOG);setL();try{CLOUDS.children.forEach(o=>{if(o.isSprite)o.visible=false})}catch(e){}}}}
+  if(typeof night==='function'){const n0=night;night=function(on){n0(on);try{if(AGAC.on)AGAC.dim(on?.1:1)}catch(e){}if(on){scene.background.convertLinearToSRGB();scene.fog.color.convertLinearToSRGB();(Q.mats||[]).forEach(m=>{m.envMapIntensity=.05})}else{scene.background.copy(FOG);scene.fog.color.copy(FOG);setL();try{CLOUDS.children.forEach(o=>{if(o.isSprite)o.visible=false})}catch(e){}}}}
   // modellerin (GLTF) kendi fiziksel malzemeleri
-  const envFix=()=>{try{scene.traverse(o=>{const m=o.material;if(!m)return;(Array.isArray(m)?m:[m]).forEach(x=>{if(x.isMeshStandardMaterial&&!x.userData.pbr&&!x.userData.envFix){x.userData.envFix=1;x.envMapIntensity=LP.envG}})})}catch(e){}};
+  // renk dokuları sRGB'dir: eski düz ışıkta 'Linear' bırakılmışlardı (modeller soluk/beyazımsı görünüyordu); doku değişince malzeme yeniden derlenir
+  const SRGB=THREE.sRGBEncoding,encOK=t=>{if(t&&t.encoding!==SRGB&&!t.isRenderTargetTexture&&!(t.userData&&t.userData.lin)){t.encoding=SRGB;t.needsUpdate=true}},sig=x=>(x.map?x.map.uuid+x.map.encoding:'')+'|'+(x.emissiveMap?x.emissiveMap.uuid+x.emissiveMap.encoding:'');
+  const envFix=()=>{try{scene.traverse(o=>{const m=o.material;if(!m)return;(Array.isArray(m)?m:[m]).forEach(x=>{if(!x.isMeshStandardMaterial||x.userData.pbr)return;if(!x.userData.envFix){x.userData.envFix=1;x.envMapIntensity=LP.envG}
+   encOK(x.map);encOK(x.emissiveMap);const k=sig(x);if(x.userData.encS!==k){x.userData.encS=k;x.needsUpdate=true}})})}catch(e){}};
   envFix();setInterval(envFix,3000);
   // ---- gölge ayarı ----
   {const c=sun.shadow.camera,s=Q.shadowR||60;c.left=c.bottom=-s;c.right=c.top=s;c.updateProjectionMatrix();sun.shadow.normalBias=.03}
@@ -4380,6 +4601,7 @@ void main(){vec3 c=fxaa(vUv);float z0=lz(vUv);vec2 ap=2.0/res;float s=0.0,w=0.0;
   if(R.sunOff){sun.position.copy(sun.target.position).add(R.sunOff)}
   try{sunSnap()}catch(e){}
   const now=performance.now();
+  if(AGAC.on){try{AGAC.update(c,now)}catch(e){R.info+='agac:'+e.message+' '}}
   if(R.seaU){R.seaU.uT.value=now/1000;if(WSEA)WSEA.position.set(Math.round(c.position.x/2)*2,-15.6,Math.round(c.position.z/2)*2)}
   if(last){const dt=now-last;if(dt<1000&&typeof mode!=='undefined'&&mode==='drive'){fT+=dt;fN++;if(fT>4000){R.fps=fN*1000/fT;
    // akıcılık: telefon zorlanırsa önce çözünürlük biraz düşer, yetmezse ortam gölgesi kapanır
